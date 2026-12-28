@@ -6,14 +6,17 @@ const COLORS = [['blue','#86bdff','#3a7df0'],['red','#ffa79f','#ea5264'],['yello
   ['cyan','#a2f4f6','#33bcd6'],['orange','#ffcb97','#f58736'],['white','#ffffff','#c6d3ea'],['green','#b2efab','#48b85f'],
   ['pink','#ffc0e2','#ee6cb3'],['slate','#a4b4d4','#6377a6'],['brown','#dcbca2','#a87c5a'],['mint','#d2fae4','#86dcb4']];
 const WOLF = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M9 3 25 17Q32 15 39 17L55 3 57 28 62 39 52 44 43 56 32 62 21 56 12 44 2 39 7 28Z" fill="#182a5c"/><path d="M13 12 22 20 12 27ZM51 12 42 20 52 27Z" fill="#7fa6ea"/><path d="M8 38 23 33 32 24 41 33 56 38 47 43 41 54 32 59 23 54 17 43Z" fill="#eef5ff"/><path d="M32 17 39 32 36 46H28L25 32Z" fill="#3c5ba6"/><path d="M14 32 27 36 24 41 18 39ZM50 32 37 36 40 41 46 39Z" fill="#06102f"/><path d="M19 34.5 25 36.5 22.5 39ZM45 34.5 39 36.5 41.500 39Z" fill="#5fd0ff"/><path d="M26 46H38L32 53Z" fill="#06102f"/></svg>`;
-const cross = auto => `<svg class="x${auto ? ' auto' : ''}" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2 18 18M18 2 2 18" stroke="#071a4d" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+const cross = kind => `<svg class="x ${kind}" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4 20 20M20 4 4 20" stroke="url(#${kind === 'red' ? 'redCross' : 'blueCross'})" stroke-width="4.2" stroke-linecap="round"/><path d="M4.200 3.500 10.500 9.800M19.800 3.500 13.500 9.800" stroke="#fff" stroke-opacity=".5" stroke-width="1" stroke-linecap="round"/></svg>`;
+const PAW = '<svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="5" cy="11" rx="2.300" ry="3"/><ellipse cx="9.500" cy="6" rx="2.300" ry="3.200"/><ellipse cx="14.500" cy="6" rx="2.300" ry="3.200"/><ellipse cx="19" cy="11" rx="2.300" ry="3"/><path d="M12 11c3 0 6 4 6 7 0 3-3 3-6 2.500C9 21 6 21 6 18c0-3 3-7 6-7Z"/></svg>';
 
 // Difficulty labels. Points add up over a whole solve (see engine.js):
 // Easy = never needs "what if" reasoning; the rest by total points.
 const TIERS = ['Easy', 'Medium', 'Hard', 'Legendary'];
 const tier = l => l.counts.chain + l.counts.deep === 0 ? 0 : l.score < 250 ? 1 : l.score < 400 ? 2 : 3;
 const badge = l => `<span class="tier t${tier(l)}">${TIERS[tier(l)]}</span>`;
-const EMPTY = '0', X = '1', O = '2';
+// marks: empty, cross, wolf in its right place, mistake (red cross), guessed wolf (only inside "What if")
+const EMPTY = '0', X = '1', O = '2', M = '3', T = '4';
+const maxLives = l => tier(l) === 3 ? 4 : 3;
 
 const EASY_ADDED = 10; // older saves were made before the easy levels were put in front
 let store = null;
@@ -31,6 +34,7 @@ store = store || {};
 store.levels = store.levels || {};
 if (store.auto === undefined) store.auto = true;
 if (store.sound === undefined) store.sound = true;
+if (store.music === undefined) store.music = true;
 if (!['dark', 'light', 'white'].includes(store.look)) store.look = 'dark';
 
 // Vibration. Android has navigator.vibrate. iPhones don't, but Safari's native switch
@@ -45,73 +49,16 @@ if (iosSwitch) {
   ticker.style.cssText = 'position:fixed;left:0;top:0;opacity:0;pointer-events:none';
   document.body.append(ticker);
 }
-function buzz() { if (navigator.vibrate) navigator.vibrate(35); else if (ticker) ticker.click(); }
+function buzz() { if (ticker) ticker.click(); }
 
-// A metallic "bling", synthesized so there is no sound file to load:
-// a hi-hat tick (filtered noise) with a small bell shimmer on top.
-let audio = null;
-function ring(ctx, t0) {
-  const out = ctx.createGain(); out.gain.value = .5; out.connect(ctx.destination);
-  const fade = (t, vol, len) => {
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(vol, t + .002);
-    g.gain.exponentialRampToValueAtTime(.0005, t + len);
-    g.connect(out); return g;
-  };
-  const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * .1), ctx.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  const hat = ctx.createBufferSource(), hp = ctx.createBiquadFilter();
-  hat.buffer = buf; hp.type = 'highpass'; hp.frequency.value = 7500;
-  hat.connect(hp).connect(fade(t0, .55, .08)); hat.start(t0);
-  // slightly out-of-tune partials are what make it sound like metal
-  for (const [at, f, vol, len] of [[0, 2093, .22, .22], [.055, 3136, .3, .42], [.055, 5190, .1, .25], [.055, 8420, .06, .14]]) {
-    const o = ctx.createOscillator();
-    o.frequency.value = f; o.connect(fade(t0 + at, vol, len));
-    o.start(t0 + at); o.stop(t0 + at + len + .02);
-  }
-}
-function wake() {
-  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-  if (audio.state !== 'running') audio.resume();
-}
-// Phones only allow sound after a tap, so get it ready on the first one.
-for (const type of ['pointerup', 'click']) window.addEventListener(type, () => { if (store.sound) try { wake(); } catch (e) {} });
-
-// The vibration sound: a low motor-like buzz that runs for as long as the finger keeps moving.
-let motor = null, motorTimer = 0;
-function makeMotor(ctx) {
-  const out = ctx.createGain(), low = ctx.createBiquadFilter(), pulse = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain();
-  out.gain.value = 0; low.type = 'lowpass'; low.frequency.value = 1100;
-  pulse.gain.value = .6; lfo.type = 'square'; lfo.frequency.value = 32; depth.gain.value = .4;
-  lfo.connect(depth).connect(pulse.gain); lfo.start();
-  for (const f of [155, 233]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(low); o.start(); }
-  low.connect(pulse).connect(out).connect(ctx.destination);
-  return out;
-}
-function rumble() {
-  if (!store.sound) return;
-  try {
-    wake(); motor = motor || makeMotor(audio);
-    motor.gain.setTargetAtTime(.16, audio.currentTime, .012);
-    clearTimeout(motorTimer); motorTimer = setTimeout(hush, 220);
-  } catch (e) {}
-}
-function hush() { clearTimeout(motorTimer); if (motor) motor.gain.setTargetAtTime(0, audio.currentTime, .025); }
-
-function bling() {
-  if (!store.sound) return;
-  try {
-    wake();
-    ring(audio, audio.currentTime + .01);
-  } catch (e) {}
-}
-const wolfCount = m => m.split(O).length;
 const save = () => { try { localStorage.setItem('howlgrid', JSON.stringify(store)); } catch (e) {} };
 
+let flash = new Set(), tap = null;
 let L, B, answer, rec, cells = [], cur, past, future, hint = null, cursor = -1, shown = '';
 // cur = { m: marks string, base: marks before "What if", or null }
 
+const ended = () => rec.done || rec.over;
+const blank = l => ({ m: EMPTY.repeat(l.n ** 2), base: null, t: 0, hints: 0, done: false, best: 0, lives: maxLives(l), over: false });
 const wolves = () => { const o = []; for (let i = 0; i < cur.m.length; i++) if (cur.m[i] === O) o.push(i); return o; };
 const fmt = s => (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
 const pos = i => `row ${(i / L.n | 0) + 1}, column ${i % L.n + 1}`;
@@ -126,8 +73,13 @@ function load(i) {
   const reg = [...L.map].map(ch => parseInt(ch, 36));
   B = Engine.makeBoard(L.n, reg);
   answer = new Set(Engine.solve(L.n, reg, 1)[0].map((c, r) => r * L.n + c));
-  rec = store.levels[i] = store.levels[i] || { m: EMPTY.repeat(L.n ** 2), base: null, t: 0, hints: 0, done: false, best: 0 };
-  cur = { m: rec.m, base: rec.base }; past = []; future = []; hint = null; cursor = -1;
+  rec = store.levels[i] = store.levels[i] || blank(L);
+  if (rec.over) Object.assign(rec, blank(L), { best: rec.best });
+  if (rec.lives === undefined) { // saved before lives existed: drop unchecked wolves that are wrong
+    rec.m = [...(rec.base || rec.m)].map((v, k) => v === O && !answer.has(k) ? EMPTY : v).join('');
+    rec.base = null; rec.over = false; rec.lives = maxLives(L);
+  }
+  cur = { m: rec.m, base: rec.base }; past = []; future = []; hint = null; cursor = -1; tap = null; flash = new Set();
   const el = $('board'); el.innerHTML = ''; cells = [];
   el.style.gridTemplate = `repeat(${L.n},minmax(0,1fr)) / repeat(${L.n},minmax(0,1fr))`;
   reg.forEach((g, k) => {
@@ -148,42 +100,83 @@ function load(i) {
 function say(text) { shown = text; $('msg').textContent = text; }
 
 function draw() {
-  const os = wolves(), attacked = new Set(), bad = new Set();
-  for (const a of os) for (const p of B.peers[a]) { attacked.add(p); if (cur.m[p] === O) bad.add(a); }
+  const found = wolves(), all = [...cur.m].map((v, i) => i).filter(i => cur.m[i] === O || cur.m[i] === T), attacked = new Set(), bad = new Set();
+  for (const a of all) for (const p of B.peers[a]) { attacked.add(p); if (cur.m[p] === O || cur.m[p] === T) bad.add(a); }
   cells.forEach((d, i) => {
-    const v = cur.m[i], auto = v === EMPTY && store.auto && attacked.has(i);
-    const mark = d.firstChild;
-    mark.innerHTML = v === O ? WOLF : v === X || auto ? cross(auto) : '';
+    const v = cur.m[i], auto = v === EMPTY && store.auto && attacked.has(i), wrong = flash.has(i);
+    const look = wrong || v === O || v === T ? 'wolf' : v === M ? 'red' : v === X ? 'blue' : auto ? 'auto' : '';
+    const num = hint && hint.forced.includes(i) ? hint.forced.indexOf(i) + 1 : '';
+    if (d.dataset.key !== look + num) { // redraw only what changed, so the pop animation plays once
+      d.dataset.key = look + num;
+      d.firstChild.innerHTML = (look === 'wolf' ? WOLF : look ? cross(look) : '') + (num ? `<b>${num}</b>` : '');
+    }
+    d.classList.toggle('wrong', wrong);
     d.classList.toggle('bad', bad.has(i));
     d.classList.toggle('trial', cur.base !== null && cur.base[i] !== v);
     d.classList.toggle('cursor', cursor === i);
     d.classList.toggle('unit', !!hint && hint.show.has(i));
     d.classList.toggle('target', !!hint && hint.targets.includes(i));
-    d.setAttribute('aria-label', `${pos(i)}, ${COLORS[B.reg[i]][0]}, ${v === O ? 'wolf' : v === X || auto ? 'crossed' : 'empty'}`);
-    if (hint && hint.forced.includes(i)) mark.insertAdjacentHTML('beforeend', `<b>${hint.forced.indexOf(i) + 1}</b>`);
+    d.setAttribute('aria-label', `${pos(i)}, ${COLORS[B.reg[i]][0]}, ${{ wolf: 'wolf', red: 'mistake', blue: 'crossed', auto: 'crossed' }[look] || 'empty'}`);
   });
-  $('count').textContent = `${os.length} / ${L.n} wolves`;
+  const max = maxLives(L), percent = Math.round(found.length / L.n * 100);
+  $('lives').innerHTML = Array.from({ length: max }, (_, k) => `<span class="${k < rec.lives ? '' : 'lost'}">${PAW}</span>`).join('');
+  $('lives').setAttribute('aria-label', `${rec.lives} of ${max} lives left`);
+  $('bar').style.width = percent + '%'; $('percent').textContent = percent + '%';
   $('time').textContent = fmt(rec.t);
-  $('undo').disabled = !past.length; $('redo').disabled = !future.length;
+  $('undo').disabled = !past.length || ended(); $('redo').disabled = !future.length || ended();
   $('trial').hidden = cur.base !== null; $('keep').hidden = $('drop').hidden = cur.base === null;
-  
-  if (os.length === L.n && !bad.size && !rec.done) finish();
+  if (found.length === L.n && !rec.done) finish();
 }
 function commit(m, base = cur.base) {
   if (m === cur.m && base === cur.base) return;
-  if (base === cur.base && wolfCount(m) > wolfCount(cur.m)) bling();
   past.push(cur); future = []; cur = { m, base }; changed();
 }
 function changed() { touch(); rec.m = cur.m; rec.base = cur.base; if (hint) { hint = null; say(''); } draw(); save(); }
 const withMark = (m, i, v) => m.slice(0, i) + v + m.slice(i + 1);
-function toggle(i, v) { if (!rec.done) commit(withMark(cur.m, i, cur.m[i] === v ? EMPTY : v)); }
+const fixed = i => cur.m[i] === O || cur.m[i] === M;
+function toggleCross(i) { if (!ended() && !fixed(i)) commit(withMark(cur.m, i, cur.m[i] === EMPTY ? X : EMPTY)); }
+
+// Checked wolves and mistakes are final: write them into the undo history too.
+function stamp(i, v) {
+  const f = s => ({ m: withMark(s.m, i, v), base: s.base && withMark(s.base, i, v) });
+  cur = f(cur); past = past.map(f); future = future.map(f); changed();
+}
+function placeWolf(i) {
+  if (ended() || fixed(i)) return;
+  if (cur.base !== null) commit(withMark(cur.m, i, cur.m[i] === T ? EMPTY : T)); // only a guess
+  else check([i]);
+}
+function check(list) {
+  let wrong = 0;
+  for (const i of list) {
+    if (ended()) break;
+    if (answer.has(i)) { stamp(i, O); continue; }
+    wrong++; rec.lives--; rec.over = rec.lives <= 0; flash.add(i); stamp(i, M);
+  }
+  if (rec.done) return;
+  if (!wrong) { if (list.length) sound('tada'); return; }
+  const mine = flash, r = rec;
+  setTimeout(() => { if (flash !== mine) return; flash.clear(); draw(); }, 950);
+  if (!rec.over) { sound('mistake'); say(`Not there. ${rec.lives === 1 ? 'Last life, careful.' : rec.lives + ' lives left.'}`); return; }
+  sound('over'); syncMusic(); say('Game over.');
+  setTimeout(() => { if (rec === r && rec.over && !$('game').hidden) $('over').showModal(); }, 1500);
+}
+function restart() { Object.assign(rec, blank(L), { best: rec.best }); touch(); load(store.last); intro(); }
+function intro() {
+  if (rec.done) { syncMusic(); return; }
+  const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+  sound('intro'); syncMusic(1.9);
+}
+function syncMusic(delay = 0) {
+  if (store.music && !$('game').hidden && !document.hidden && !ended()) startMusic(delay); else stopMusic();
+}
 
 function finish() {
   touch();
   rec.done = true;
   const record = !rec.best || rec.t < rec.best;
   if (record) rec.best = rec.t;
-  save();
+  save(); syncMusic(); sound('win');
   $('winText').textContent = `Solved in ${fmt(rec.t)}${rec.hints ? ` with ${rec.hints} hint${rec.hints > 1 ? 's' : ''}` : ' without hints'}. ${record ? 'That is your best time.' : `Your best is ${fmt(rec.best)}.`}`;
   $('winNext').hidden = store.last === LEVELS.length - 1;
   say('Solved. Press Clear to play it again.');
@@ -191,17 +184,12 @@ function finish() {
 }
 
 function giveHint() {
-  if (rec.done) return;
-  const wrong = [...cur.m].map((v, i) => i).filter(i => (cur.m[i] === O && !answer.has(i)) || (cur.m[i] === X && answer.has(i)));
+  if (ended()) return;
+  if (cur.base !== null) { say('Keep or discard your "What if" first, then ask for a hint.'); return; }
   rec.hints++;
-  if (wrong.length) {
-    hint = { show: new Set(), targets: wrong.slice(0, 1), forced: [], step: null };
-    say(`The mark at ${pos(wrong[0])} is wrong. Undo back past it, or change it.`);
-    draw(); save(); return;
-  }
   const S = Engine.newState(B);
   for (const o of wolves()) Engine.place(B, S, o);
-  [...cur.m].forEach((v, i) => { if (v === X) S.cand[i] = 0; });
+  [...cur.m].forEach((v, i) => { if (v === M || (v === X && !answer.has(i))) S.cand[i] = 0; }); // wrong crosses are skipped, not pointed out
   const st = Engine.nextStep(B, S);
   if (!st) { say('No simple next step from here. Try a "What if" on a square with few options.'); return; }
   const targets = st.place !== undefined ? [st.place] : st.elim, many = targets.length > 1 ? 'these squares' : 'this square';
@@ -213,7 +201,11 @@ function giveHint() {
   hint = { show: new Set(st.units.flatMap(u => B.units[u])), targets, forced: st.forced || [], step: st };
   say(t);
   const b = document.createElement('button'); b.textContent = 'Apply';
-  b.onclick = () => { let m = cur.m; for (const i of targets) m = withMark(m, i, st.place !== undefined ? O : X); commit(m); };
+  b.onclick = () => {
+    if (st.place !== undefined) return check(targets);
+    let m = cur.m; for (const i of targets) if (m[i] === EMPTY) m = withMark(m, i, X);
+    commit(m);
+  };
   $('msg').append(document.createElement('br'), b);
   draw(); save();
 }
@@ -224,9 +216,9 @@ const cellAt = e => { const d = document.elementFromPoint(e.clientX, e.clientY);
 $('board').addEventListener('contextmenu', e => e.preventDefault());
 $('board').addEventListener('pointerdown', e => {
   const i = cellAt(e);
-  if (i < 0 || rec.done) return;
+  if (i < 0 || ended()) return;
   cursor = -1;
-  if (e.button === 2) return toggle(i, O);
+  if (e.button === 2) return placeWolf(i);
   if (e.button) return;
   drag = { start: i, before: cur, moved: false, to: cur.m[i] === X ? EMPTY : X };
 });
@@ -235,7 +227,7 @@ window.addEventListener('pointermove', e => {
   const i = cellAt(e);
   if (i >= 0 && drag.moved) rumble();
   if (i < 0 || (!drag.moved && i === drag.start)) return;
-  const paint = k => { if (cur.m[k] === O || cur.m[k] === drag.to) return; buzz(); cur = { m: withMark(cur.m, k, drag.to), base: cur.base }; };
+  const paint = k => { if ((cur.m[k] !== EMPTY && cur.m[k] !== X) || cur.m[k] === drag.to) return; buzz(); cur = { m: withMark(cur.m, k, drag.to), base: cur.base }; };
   if (!drag.moved) { drag.moved = true; rumble(); paint(drag.start); }
   if (cur.m[i] !== drag.to) { paint(i); draw(); }
 });
@@ -243,8 +235,12 @@ window.addEventListener('pointerup', () => {
   if (!drag) return;
   const d = drag; drag = null; hush();
   if (d.moved) { const m = cur.m; cur = d.before; commit(m); draw(); return; }
-  const v = cur.m[d.start];
-  commit(withMark(cur.m, d.start, v === EMPTY ? X : v === X ? O : EMPTY));
+  // One tap: cross. A second quick tap on the same square: wolf (taking back that cross).
+  const i = d.start, now = performance.now();
+  if (tap && tap.i === i && now - tap.t < 340) {
+    if (past.length && past[past.length - 1] === tap.from) cur = past.pop();
+    tap = null; placeWolf(i);
+  } else { tap = { i, t: now, from: cur }; toggleCross(i); }
 });
 window.addEventListener('pointercancel', () => { if (drag) { cur = drag.before; drag = null; hush(); draw(); } });
 
@@ -262,21 +258,25 @@ document.addEventListener('keydown', e => {
     if (cursor < 0) cursor = 0;
     else if (Math.abs(step) === n ? cells[cursor + step] : (cursor / n | 0) === Math.floor((cursor + step) / n)) cursor += step;
     draw();
-  } else if (cursor >= 0 && (k === ' ' || k === 'enter')) { e.preventDefault(); toggle(cursor, k === ' ' ? X : O); }
+  } else if (cursor >= 0 && (k === ' ' || k === 'enter')) { e.preventDefault(); k === ' ' ? toggleCross(cursor) : placeWolf(cursor); }
 });
 
-function undo() { if (past.length && !rec.done) { future.push(cur); cur = past.pop(); changed(); } }
-function redo() { if (future.length && !rec.done) { past.push(cur); cur = future.pop(); changed(); } }
+function undo() { if (past.length && !ended()) { future.push(cur); cur = past.pop(); changed(); } }
+function redo() { if (future.length && !ended()) { past.push(cur); cur = future.pop(); changed(); } }
 $('undo').onclick = undo; $('redo').onclick = redo; $('hint').onclick = giveHint;
-$('reset').onclick = () => {
-  if (rec.done) { rec.done = false; rec.t = 0; rec.hints = 0; cur = { m: EMPTY.repeat(L.n ** 2), base: null }; past = []; future = []; changed(); say('Fresh start.'); }
-  else commit(EMPTY.repeat(L.n ** 2), null);
+$('reset').onclick = () => { // crosses only; after a win it starts the level again
+  if (rec.done) restart(); else if (!rec.over) commit(cur.m.replace(/[14]/g, EMPTY), null);
 };
-$('trial').onclick = () => { if (rec.done) return; commit(cur.m, cur.m); say('Testing an idea. New marks are outlined. Keep them if they work out, or Discard to jump back here.'); };
-$('keep').onclick = () => { commit(cur.m, null); say(''); };
+$('trial').onclick = () => { if (ended()) return; commit(cur.m, cur.m); say('Testing an idea: wolves here are only guesses and cost nothing. Keep checks them for real, Discard takes you back.'); };
+$('keep').onclick = () => {
+  const guesses = [...cur.m].map((v, i) => i).filter(i => cur.m[i] === T);
+  commit(cur.m.replace(/4/g, EMPTY), null); say(''); check(guesses);
+};
 $('drop').onclick = () => { commit(cur.base, null); say('Back to where you were.'); };
+$('retry').onclick = () => { $('over').close(); restart(); };
+$('overHome').onclick = () => { $('over').close(); $('back').click(); };
 $('stay').onclick = () => $('win').close();
-$('winNext').onclick = () => { $('win').close(); load(store.last + 1); };
+$('winNext').onclick = () => { $('win').close(); load(store.last + 1); intro(); };
 
 // Home screen
 const strip = $('strip'), jump = $('jump');
@@ -288,7 +288,7 @@ const solved = i => !!(store.levels[i] && store.levels[i].best);
 function choose(i, scroll) {
   chosen = i; jump.value = i;
   [...strip.children].forEach((b, k) => b.setAttribute('aria-current', k === i));
-  $('play').textContent = store.levels[i] && !store.levels[i].done && /[12]/.test(store.levels[i].m) ? 'Continue' : 'Play';
+  $('play').textContent = store.levels[i] && !store.levels[i].done && !store.levels[i].over && /[1-4]/.test(store.levels[i].m) ? 'Continue' : 'Play';
   if (scroll) { const b = strip.children[i]; strip.scrollTo({ left: b.offsetLeft - strip.offsetLeft - (strip.clientWidth - b.offsetWidth) / 2, behavior: scroll }); }
 }
 function showHome() {
@@ -313,7 +313,7 @@ $('packs').onclick = e => {
   const all = LEVELS.map((l, i) => i).filter(i => tier(LEVELS[i]) === +b.dataset.k), next = all.find(i => !solved(i));
   choose(next === undefined ? all[0] : next, 'smooth');
 };
-function play() { load(chosen); location.hash = 'play'; route(); }
+function play() { load(chosen); location.hash = 'play'; route(); intro(); }
 $('play').onclick = play;
 $('back').onclick = () => { location.hash = 'home'; route(); };
 // The hash makes the phone's back gesture return to the home screen.
@@ -321,14 +321,15 @@ function route() {
   const game = location.hash === '#play';
   if ($('game').hidden === !game && $('home').hidden === game) return;
   $('game').hidden = !game; $('home').hidden = game;
-  hush(); save(); scrollTo(0, 0);
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  hush(); save(); scrollTo(0, 0); syncMusic();
   if (!game) showHome();
 }
 window.addEventListener('hashchange', route);
 
 // Settings: the same controls sit on the home screen and behind the gear
 const controls = `<div class="seg" role="group" aria-label="Screen look"><button data-look="dark">Dark</button><button data-look="light">Light</button><button data-look="white">White</button></div>
-<div class="switches"><label><input type="checkbox" data-set="sound"> Sound</label><label><input type="checkbox" data-set="auto"> Auto-cross ruled-out squares</label></div>`;
+<div class="switches"><label><input type="checkbox" data-set="sound"> Sound effects</label><label><input type="checkbox" data-set="music"> Focus music</label><label><input type="checkbox" data-set="auto"> Auto-cross ruled-out squares</label></div>`;
 document.querySelectorAll('.controls').forEach(d => { d.innerHTML = controls; });
 function applySettings() {
   document.documentElement.dataset.look = store.look;
@@ -338,17 +339,21 @@ function applySettings() {
   save();
 }
 document.addEventListener('click', e => { const b = e.target.closest('button[data-look]'); if (b) { store.look = b.dataset.look; applySettings(); } });
-document.addEventListener('change', e => { const k = e.target.dataset.set; if (k) { store[k] = e.target.checked; applySettings(); draw(); if (k === 'sound' && store.sound) bling(); } });
+document.addEventListener('change', e => { const k = e.target.dataset.set; if (k) { store[k] = e.target.checked; applySettings(); draw(); if (k === 'sound' && store.sound) sound('tada'); if (k === 'music') syncMusic(); } });
 $('gear').onclick = () => $('settings').showModal();
 $('closeSettings').onclick = () => $('settings').close();
 document.querySelectorAll('[data-wolf]').forEach(e => { e.innerHTML = WOLF; });
 
 setInterval(() => {
-  if ($('game').hidden || rec.done || document.hidden || document.querySelector('dialog[open]')) return;
+  if ($('game').hidden || ended() || document.hidden || document.querySelector('dialog[open]')) return;
   rec.t++; $('time').textContent = fmt(rec.t); if (rec.t % 5 === 0) save();
 }, 1000);
 window.addEventListener('pagehide', () => { save(); push(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); push(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { save(); push(); }
+  syncMusic();
+  if (audio) document.hidden ? audio.suspend() : audio.resume();
+});
 
 // When published as a Claude page, progress is also kept in the player's private
 // database area, so it survives cleared storage and follows them between devices.

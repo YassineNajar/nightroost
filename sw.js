@@ -1,7 +1,7 @@
 // Keeps a copy of the game on the device so it opens without internet.
 // Online: always fetch the newest version. Offline: use the saved copy.
-const CACHE = 'howlgrid-v1';
-const FILES = ['./', 'index.html', 'style.css', 'game.js', 'engine.js', 'wolf-levels.js', 'fonts/russo-one.woff2', 'manifest.webmanifest', 'wolf-180.png', 'wolf-512.png'];
+const CACHE = 'howlgrid-v2';
+const FILES = ['./', 'index.html', 'look.css', 'sound.js', 'board.js', 'engine.js', 'wolf-levels.js', 'fonts/russo-one.woff2', 'manifest.webmanifest', 'wolf-180.png', 'wolf-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => /^(nightroost|howlgrid)-/.test(k) && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

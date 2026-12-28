@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Howlgrid</title>
-<meta name="claude:search" content="Howlgrid is a wolf-themed logic puzzle game with 130 levels from easy to legendary. Place one wolf in every row, column and color region so that no two wolves touch. It has a home screen with a level picker, dark, light and white looks, crosses, undo, a what-if mode and explained hints. Similar to queens and star battle puzzles.">
+<meta name="claude:search" content="Howlgrid is a wolf-themed logic puzzle game with 130 levels from easy to legendary. Place one wolf in every row, column and color region so that no two wolves touch. It has a home screen with a level picker, dark, light and white looks, three or four lives, focus music, crosses, undo, a what-if mode and explained hints. Similar to queens and star battle puzzles.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="wolf-180.png">
 <link rel="icon" href="wolf-180.png">
 <meta name="theme-color" content="#030a24">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="look.css">
 </head>
 <body>
 <main id="home">
@@ -36,26 +36,36 @@
 <main id="game" hidden>
   <header id="top">
     <button class="icon" id="back" aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg></button>
-    <div class="where"><h2 class="big" id="title"></h2></div>
+    <div class="where"><h2 class="big" id="title"></h2><span id="diff"></span></div>
     <button class="icon" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9M16 4.500v5M8 14.500v5"/></svg></button>
   </header>
+  <div id="status">
+    <div id="lives" role="img"></div>
+    <div class="track" aria-hidden="true"><div id="bar"></div></div>
+    <strong id="percent"></strong><span id="time"></span>
+  </div>
   <div id="board" role="grid" tabindex="0" aria-label="Puzzle board"></div>
+  <div id="tools"><button id="undo">Undo</button><button id="redo">Redo</button><button id="reset">Clear</button><button id="trial">What if…</button><button id="keep" hidden>Keep</button><button id="drop" hidden>Discard</button><button id="hint" class="primary">Hint</button></div>
   <section id="side">
-    <div class="stats"><span id="diff"></span><span id="count"></span><span id="time"></span></div>
-    <div class="row"><button id="undo">Undo</button><button id="redo">Redo</button><button id="reset">Clear</button></div>
-    <div class="row"><button id="trial">What if…</button><button id="keep" hidden>Keep</button><button id="drop" hidden>Discard</button><button id="hint" class="primary">Hint</button></div>
     <div id="msg" aria-live="polite"></div>
-    <div class="dim" id="touchHelp">Tap: cross, then wolf, then empty. Drag: paint crosses.</div>
-    <div class="dim" id="mouseHelp">Click: cross, then wolf, then empty. Right-click: wolf. Drag: paint crosses.<br>
+    <div class="dim" id="touchHelp">One tap: cross. Two quick taps: wolf. Drag: paint crosses.</div>
+    <div class="dim" id="mouseHelp">Click: cross. Double-click or right-click: wolf. Drag: paint crosses.<br>
       Keys: arrows, Space (cross), Enter (wolf), Z / Y (undo / redo), H (hint).</div>
   </section>
+  <div id="banner" role="status"><span class="big">Good luck saving the wolves!</span></div>
 </main>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="blueCross" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3f6fd8"/><stop offset=".55" stop-color="#12307f"/><stop offset="1" stop-color="#061341"/></linearGradient>
+  <linearGradient id="redCross" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6b78"/><stop offset=".5" stop-color="#e3122f"/><stop offset="1" stop-color="#8d0019"/></linearGradient>
+</defs></svg>
 
+<dialog id="over"><svg viewBox="0 0 64 64" data-wolf></svg><h2>Game over</h2><p>The pack got away this time.</p><div class="row"><button id="overHome">Home</button><button id="retry" class="primary">Try again</button></div></dialog>
 <dialog id="settings"><h2>Settings</h2><br><div class="controls"></div><button id="closeSettings" class="primary">Done</button></dialog>
 <dialog id="win"><svg viewBox="0 0 64 64" data-wolf></svg><h2>The pack is complete</h2><p id="winText"></p><div class="row"><button id="stay">Look at board</button><button id="winNext" class="primary">Next level</button></div></dialog>
 
 <script src="engine.js"></script>
 <script src="wolf-levels.js"></script>
-<script src="game.js"></script>
+<script src="sound.js"></script>
+<script src="board.js"></script>
 </body>
 </html>

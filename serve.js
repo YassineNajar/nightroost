@@ -2,7 +2,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os');
 const PORT = 8321;
 const FILES = { '/': 'index.html' };
-for (const f of ['index.html', 'style.css', 'game.js', 'engine.js', 'wolf-levels.js', 'wolf-180.png', 'fonts/russo-one.woff2']) FILES['/' + f] = f;
+for (const f of ['index.html', 'look.css', 'sound.js', 'board.js', 'engine.js', 'wolf-levels.js', 'wolf-180.png', 'fonts/russo-one.woff2']) FILES['/' + f] = f;
 const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', png: 'image/png', woff2: 'font/woff2' };
 http.createServer((req, res) => {
   const f = FILES[req.url.split('?')[0]];
