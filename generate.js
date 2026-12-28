@@ -1,0 +1,128 @@
+// Rebuild levels.js:  node generate.js [secondsPerLevel]
+// Each level starts as a random board and is evolved until it has exactly one
+// solution, can be solved by pure logic, and is as hard as the time budget allows.
+const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
+const fs = require('fs'), path = require('path'), os = require('os');
+const E = require('./engine.js');
+
+// [board size, how many levels, difficulty target of the first and last]
+const BANDS = [[9, 40, 130, 330], [10, 45, 220, 430], [11, 35, 300, 520]];
+const rnd = k => Math.floor(Math.random() * k);
+
+function neighbours(n, i) {
+  const r = (i / n) | 0, c = i % n, o = [];
+  if (r) o.push(i - n); if (r < n - 1) o.push(i + n);
+  if (c) o.push(i - 1); if (c < n - 1) o.push(i + 1);
+  return o;
+}
+function randomOwls(n) {
+  for (;;) {
+    const p = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i; i--) { const j = rnd(i + 1); [p[i], p[j]] = [p[j], p[i]]; }
+    if (p.every((c, r) => !r || Math.abs(c - p[r - 1]) > 1)) return p;
+  }
+}
+function grow(n, owls) {
+  const reg = new Array(n * n).fill(-1);
+  owls.forEach((c, r) => { reg[r * n + c] = r; });
+  const appetite = owls.map(() => 0.08 + Math.random() ** 2);
+  let left = n * n - n;
+  while (left) {
+    const i = rnd(n * n);
+    if (reg[i] >= 0) continue;
+    const o = neighbours(n, i).filter(j => reg[j] >= 0);
+    if (!o.length) continue;
+    const g = reg[o[rnd(o.length)]];
+    if (Math.random() < appetite[g]) { reg[i] = g; left--; }
+  }
+  return reg;
+}
+// Would region g stay in one piece (and at least 3 cells) without cell x?
+function canLeave(n, reg, x) {
+  const g = reg[x], cells = [];
+  for (let i = 0; i < n * n; i++) if (reg[i] === g && i !== x) cells.push(i);
+  if (cells.length < 3) return false;
+  const seen = new Set([cells[0]]), q = [cells[0]];
+  while (q.length) for (const j of neighbours(n, q.pop()))
+    if (j !== x && reg[j] === g && !seen.has(j)) { seen.add(j); q.push(j); }
+  return seen.size === cells.length;
+}
+function recolour(n, reg, x) {
+  const o = neighbours(n, x).map(j => reg[j]).filter(g => g !== reg[x]);
+  if (!o.length || !canLeave(n, reg, x)) return null;
+  const copy = reg.slice(); copy[x] = o[rnd(o.length)];
+  return copy;
+}
+// Repair a random board by only accepting changes that don't add solutions.
+function makeUnique(n) {
+  const CAP = 300;
+  for (;;) {
+    const owls = randomOwls(n), own = new Set(owls.map((c, r) => r * n + c));
+    let reg = grow(n, owls), sols = E.solve(n, reg, CAP);
+    for (let t = 0; t < 600 && sols.length > 1; t++) {
+      const other = sols[rnd(sols.length)];
+      const cells = other.map((c, r) => r * n + c).filter(i => !own.has(i));
+      if (!cells.length) continue;
+      const next = recolour(n, reg, cells[rnd(cells.length)]);
+      if (!next) continue;
+      const ns = E.solve(n, next, CAP);
+      if (ns.length <= sols.length) { reg = next; sols = ns; }
+    }
+    if (sols.length === 1) {
+      const sizes = new Array(n).fill(0); reg.forEach(g => sizes[g]++);
+      if (Math.min(...sizes) >= 3) return { reg, own };
+    }
+  }
+}
+function evolve(n, target, ms) {
+  const good = r => r && r.counts.chain + r.counts.deep >= 5;
+  let best = null;
+  const end = Date.now() + ms;
+  while (!best || (Date.now() < end && best.score < target)) {
+    let { reg, own } = makeUnique(n);
+    let cur = E.rate(E.makeBoard(n, reg)), stale = 0;
+    while (stale < 600 && (!best || (Date.now() < end && best.score < target))) {
+      stale++;
+      let next = reg;
+      for (let m = 1 + rnd(3); m; m--) {
+        const x = rnd(n * n);
+        if (!own.has(x)) next = recolour(n, next, x) || next;
+      }
+      if (next === reg || E.solve(n, next, 2).length !== 1) continue;
+      const r = E.rate(E.makeBoard(n, next));
+      if (!r || (cur && r.score < cur.score)) continue;
+      if (!cur || r.score > cur.score) stale = 0;
+      reg = next; cur = r;
+      if (good(cur) && (!best || cur.score > best.score))
+        best = { n, map: reg.map(g => g.toString(36)).join(''), score: cur.score, counts: cur.counts };
+    }
+  }
+  return best;
+}
+
+if (!isMainThread) {
+  parentPort.on('message', ([n, target]) => parentPort.postMessage(evolve(n, target, workerData)));
+} else {
+  const ms = 1000 * (Number(process.argv[2]) || 25);
+  const jobs = BANDS.flatMap(([n, count, lo, hi]) =>
+    Array.from({ length: count }, (_, i) => [n, lo + (hi - lo) * i / (count - 1)])).reverse();
+  const total = jobs.length, out = [];
+  for (let w = 0; w < Math.max(1, os.cpus().length - 3); w++) {
+    const worker = new Worker(__filename, { workerData: ms });
+    const feed = () => jobs.length ? worker.postMessage(jobs.shift()) : worker.terminate();
+    worker.on('message', level => {
+      out.push(level);
+      if (out.length % 20 === 0) console.log(out.length + '/' + total);
+      if (out.length === total) {
+        out.sort((a, b) => a.score - b.score);
+        fs.writeFileSync(path.join(__dirname, 'levels.js'),
+          '// Generated by generate.js\nvar LEVELS = [\n' + out.map(l => JSON.stringify(l)).join(',\n') +
+          '\n];\nif (typeof module === "object") module.exports = LEVELS;\n');
+        console.log('wrote levels.js');
+      }
+      feed();
+    });
+    worker.on('error', e => { throw e; });
+    feed();
+  }
+}
