@@ -1,5 +1,5 @@
-// Independent check of levels.js (does not use the engine's own search):  node check.js
-const L = require('./levels.js'), E = require('./engine.js');
+// Independent check of wolf-levels.js (does not use the engine's own search):  node check.js
+const L = require('./wolf-levels.js'), E = require('./engine.js');
 let bad = 0;
 const seen = new Set();
 L.forEach((l, k) => {

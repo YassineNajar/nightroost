@@ -1,4 +1,4 @@
-// Nightroost logic engine: shared by the level generator (Node) and the game (browser).
+// Howlgrid logic engine: shared by the level generator (Node) and the game (browser).
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Engine = factory();
@@ -59,7 +59,7 @@
 
   function open(B, S, u) { return B.units[u].filter(i => S.cand[i]); }
 
-  // First unit that can no longer hold an owl, or -1.
+  // First unit that can no longer hold a wolf, or -1.
   function deadUnit(B, S) {
     for (let u = 0; u < 3 * B.n; u++) {
       if (S.done[u]) continue;
@@ -143,7 +143,7 @@
 
   const MAX_CHAIN = 16; // longest what-if a person could reasonably follow
 
-  // Assume an owl in a cell, follow the consequences, look for a contradiction.
+  // Assume a wolf in a cell, follow the consequences, look for a contradiction.
   // deep=false follows only forced placements; deep=true uses every simpler technique.
   function findChain(B, S, deep) {
     let best = null;
