@@ -101,6 +101,7 @@ button:not(:disabled):active { transform:scale(.96); }
 #msg { background:var(--card); border:1px solid var(--edge); border-radius:16px; padding:13px 15px; min-height:96px; }
 #msg button { margin-top:10px; }
 #touchHelp { display:none; }
+#restart.sure { background:linear-gradient(120deg,#e3122f,#ff6b78); color:#fff; }
 dialog { background:var(--base); color:var(--text); border:1px solid var(--edge); border-radius:26px; max-width:440px; width:90vw; padding:24px; text-align:center; }
 dialog h2 { font-size:28px; } dialog > svg { width:120px; height:120px; } dialog .switches { margin:14px 0; text-align:left; }
 dialog::backdrop { background:rgba(2,8,30,.7); }

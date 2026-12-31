@@ -271,6 +271,13 @@ $('undo').onclick = undo; $('redo').onclick = redo; $('hint').onclick = giveHint
 $('reset').onclick = () => { // crosses only; after a win it starts the level again
   if (rec.done) restart(); else if (!rec.over) commit(cur.m.replace(/[14]/g, EMPTY), null);
 };
+// Restart wipes the whole level (wolves, lives, time), so it asks for a second tap.
+let sure = 0;
+function calmRestart() { clearTimeout(sure); sure = 0; $('restart').textContent = tr('restart'); $('restart').classList.remove('sure'); }
+$('restart').onclick = () => {
+  if (sure || ended()) { calmRestart(); return restart(); }
+  $('restart').textContent = tr('sure'); $('restart').classList.add('sure'); sure = setTimeout(calmRestart, 3000);
+};
 $('trial').onclick = () => { if (ended()) return; commit(cur.m, cur.m); say(() => tr('testing')); };
 $('keep').onclick = () => {
   const guesses = [...cur.m].map((v, i) => i).filter(i => cur.m[i] === T);
@@ -326,7 +333,7 @@ function route() {
   if ($('game').hidden === !game && $('home').hidden === game) return;
   $('game').hidden = !game; $('home').hidden = game;
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
-  hush(); hushWolf(); save(); scrollTo(0, 0); syncMusic();
+  hush(); hushWolf(); calmRestart(); save(); scrollTo(0, 0); syncMusic();
   if (!game) showHome();
 }
 window.addEventListener('hashchange', route);

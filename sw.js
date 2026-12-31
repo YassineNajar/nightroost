@@ -1,6 +1,6 @@
 // Keeps a copy of the game on the device so it opens without internet.
 // Online: always fetch the newest version. Offline: use the saved copy.
-const CACHE = 'howlgrid-v4';
+const CACHE = 'howlgrid-v5';
 const FILES = ['./', 'index.html', 'look.css', 'audio-data.js', 'sound.js', 'lang.js', 'board.js', 'engine.js', 'wolf-levels.js', 'fonts/russo-one.woff2', 'manifest.webmanifest', 'wolf-180.png', 'wolf-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(
