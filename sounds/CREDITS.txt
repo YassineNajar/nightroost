@@ -1,0 +1,4 @@
+wolf-denali.wav
+Wild wolves howling, recorded in Denali National Park & Preserve, Alaska.
+Source: National Park Service sound gallery (public domain), https://www.nps.gov/subjects/sound/sounds-wolf.htm
+Changes: trimmed, low rumble filtered out, the distant second wolf made a little louder.

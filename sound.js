@@ -1,4 +1,4 @@
-// Howlgrid sound: short effects are synthesized here; music and howls are recordings from audio-data.js.
+// Howlgrid sound: short effects are synthesized here; music and the howl are recordings from audio-data.js.
 'use strict';
 let audio = null, sfx, effects, musicBus;
 function wake() {
@@ -62,11 +62,25 @@ const SOUNDS = {
   win(ctx, out, t) {
     [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(ctx, out, t + i * .1, f, .25, .16, { type: 'triangle' }));
     SOUNDS.tada(ctx, out, t + .5);
-    playTape(ctx, out, t + 1.4, 'pack', .3);
+    howl(ctx, out, t + 1.5, 4.2, .12);
   },
-  mistake(ctx, out, t) { playTape(ctx, out, t, 'howl', .5); },
-  over(ctx, out, t) { playTape(ctx, out, t, 'pack', .55); }
+  mistake(ctx, out, t) { howl(ctx, out, t, 2.1, .15); },
+  over(ctx, out, t) { howl(ctx, out, t, 7.6, .2); }
 };
+// A real wolf (sounds/CREDITS.txt): one long howl, then a second wolf answers from far away after 4 seconds.
+let wolf = null;
+function howl(ctx, out, t, len, vol) {
+  hushWolf();
+  const g = ctx.createGain(), s = playTape(ctx, g, t, 'howl', 1);
+  g.gain.setValueAtTime(vol, t); g.gain.setValueAtTime(vol, t + len * .5); g.gain.linearRampToValueAtTime(0, t + len);
+  g.connect(out); s.stop(t + len); wolf = { ctx, g, s };
+}
+function hushWolf() { // leaving or restarting cuts the howl short
+  if (!wolf) return;
+  const { ctx, g, s } = wolf, now = ctx.currentTime; wolf = null;
+  g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, .06);
+  try { s.stop(now + .4); } catch (e) {}
+}
 // Recordings are unpacked by hand (plain 16-bit samples), so no browser decoder is involved.
 const tapes = {};
 function tape(ctx, name) {

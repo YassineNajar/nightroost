@@ -56,6 +56,7 @@ button:not(:disabled):active { transform:scale(.96); }
 .packs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
 .packs button { display:grid; justify-items:center; gap:4px; padding:10px 2px; }
 .seg { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding:4px; border-radius:18px; background:var(--card); border:1px solid var(--edge); }
+.controls .seg + .seg { grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:10px; }
 .seg button { border:0; background:none; }
 .seg button[aria-pressed=true] { background:var(--btn); color:#fff; }
 .switches { display:flex; flex-wrap:wrap; gap:8px 22px; }

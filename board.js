@@ -11,9 +11,8 @@ const PAW = '<svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="5" cy="11"
 
 // Difficulty labels. Points add up over a whole solve (see engine.js):
 // Easy = never needs "what if" reasoning; the rest by total points.
-const TIERS = ['Easy', 'Medium', 'Hard', 'Legendary'];
 const tier = l => l.counts.chain + l.counts.deep === 0 ? 0 : l.score < 250 ? 1 : l.score < 400 ? 2 : 3;
-const badge = l => `<span class="tier t${tier(l)}">${TIERS[tier(l)]}</span>`;
+const badge = l => `<span class="tier t${tier(l)}">${tr('tiers')[tier(l)]}</span>`;
 // marks: empty, cross, wolf in its right place, mistake (red cross), guessed wolf (only inside "What if")
 const EMPTY = '0', X = '1', O = '2', M = '3', T = '4';
 const maxLives = l => tier(l) === 3 ? 4 : 3;
@@ -35,6 +34,7 @@ store.levels = store.levels || {};
 if (store.auto === undefined) store.auto = true;
 if (store.sound === undefined) store.sound = true;
 if (store.music === undefined) store.music = true;
+if (!TEXT[store.lang]) store.lang = /^fr/i.test(navigator.language) ? 'fr' : 'en';
 if (!['dark', 'light', 'white'].includes(store.look)) store.look = 'dark';
 
 // Vibration. Android has navigator.vibrate. iPhones don't, but Safari's native switch
@@ -54,21 +54,22 @@ function buzz() { if (ticker) ticker.click(); }
 const save = () => { try { localStorage.setItem('howlgrid', JSON.stringify(store)); } catch (e) {} };
 
 let flash = new Set(), tap = null;
-let L, B, answer, rec, cells = [], cur, past, future, hint = null, cursor = -1, shown = '';
+let L, B, answer, rec, cells = [], cur, past, future, hint = null, cursor = -1, message = null;
 // cur = { m: marks string, base: marks before "What if", or null }
 
 const ended = () => rec.done || rec.over;
 const blank = l => ({ m: EMPTY.repeat(l.n ** 2), base: null, t: 0, hints: 0, done: false, best: 0, lives: maxLives(l), over: false });
 const wolves = () => { const o = []; for (let i = 0; i < cur.m.length; i++) if (cur.m[i] === O) o.push(i); return o; };
 const fmt = s => (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
-const pos = i => `row ${(i / L.n | 0) + 1}, column ${i % L.n + 1}`;
+const pos = i => tr('pos', (i / L.n | 0) + 1, i % L.n + 1);
 function unitName(u) {
   const n = L.n;
-  return u < n ? `row ${u + 1}` : u < 2 * n ? `column ${u - n + 1}` : `the ${COLORS[u - 2 * n][0]} region`;
+  return u < n ? tr('row', u + 1) : u < 2 * n ? tr('column', u - n + 1) : tr('region', tr('colors')[COLORS[u - 2 * n][0]]);
 }
-const names = us => us.map(unitName).join(', ').replace(/, ([^,]*)$/, ' and $1');
+const names = us => us.map(unitName);
 
 function load(i) {
+  hushWolf();
   store.last = i; L = LEVELS[i];
   const reg = [...L.map].map(ch => parseInt(ch, 36));
   B = Engine.makeBoard(L.n, reg);
@@ -92,12 +93,18 @@ function load(i) {
     if (iosSwitch) { const s = makeSwitch(); s.className = 'tap'; d.append(s); }
     el.append(d); cells.push(d);
   });
-  $('title').textContent = `Level ${i + 1}`;
+  $('title').textContent = tr('level', i + 1);
   $('diff').innerHTML = badge(L);
-  say(rec.done ? 'Solved. Press Clear to play it again.' : 'Place one wolf in every row, column and color region. Wolves never touch, not even diagonally.');
+  say(() => tr(rec.done ? 'solved' : 'rules'));
   save(); draw();
 }
-function say(text) { shown = text; $('msg').textContent = text; }
+// Messages are kept as functions, so switching language can say them again.
+function say(f) {
+  message = f; $('msg').textContent = f ? f() : '';
+  if (!hint) return;
+  const b = document.createElement('button'); b.textContent = tr('apply'); b.onclick = applyHint;
+  $('msg').append(document.createElement('br'), b);
+}
 
 function draw() {
   const found = wolves(), all = [...cur.m].map((v, i) => i).filter(i => cur.m[i] === O || cur.m[i] === T), attacked = new Set(), bad = new Set();
@@ -116,11 +123,11 @@ function draw() {
     d.classList.toggle('cursor', cursor === i);
     d.classList.toggle('unit', !!hint && hint.show.has(i));
     d.classList.toggle('target', !!hint && hint.targets.includes(i));
-    d.setAttribute('aria-label', `${pos(i)}, ${COLORS[B.reg[i]][0]}, ${{ wolf: 'wolf', red: 'mistake', blue: 'crossed', auto: 'crossed' }[look] || 'empty'}`);
+    d.setAttribute('aria-label', `${pos(i)}, ${tr('colors')[COLORS[B.reg[i]][0]]}, ${tr('marks')[look]}`);
   });
   const max = maxLives(L), percent = Math.round(found.length / L.n * 100);
   $('lives').innerHTML = Array.from({ length: max }, (_, k) => `<span class="${k < rec.lives ? '' : 'lost'}">${PAW}</span>`).join('');
-  $('lives').setAttribute('aria-label', `${rec.lives} of ${max} lives left`);
+  $('lives').setAttribute('aria-label', tr('lives', rec.lives, max));
   $('bar').style.width = percent + '%'; $('percent').textContent = percent + '%';
   $('time').textContent = fmt(rec.t);
   $('undo').disabled = !past.length || ended(); $('redo').disabled = !future.length || ended();
@@ -131,7 +138,7 @@ function commit(m, base = cur.base) {
   if (m === cur.m && base === cur.base) return;
   past.push(cur); future = []; cur = { m, base }; changed();
 }
-function changed() { touch(); rec.m = cur.m; rec.base = cur.base; if (hint) { hint = null; say(''); } draw(); save(); }
+function changed() { touch(); rec.m = cur.m; rec.base = cur.base; if (hint) { hint = null; say(); } draw(); save(); }
 const withMark = (m, i, v) => m.slice(0, i) + v + m.slice(i + 1);
 const fixed = i => cur.m[i] === O || cur.m[i] === M;
 function toggleCross(i) { if (!ended() && !fixed(i)) commit(withMark(cur.m, i, cur.m[i] === EMPTY ? X : EMPTY)); }
@@ -157,8 +164,8 @@ function check(list) {
   if (!wrong) { if (list.length) sound('tada'); return; }
   const mine = flash, r = rec;
   setTimeout(() => { if (flash !== mine) return; flash.clear(); draw(); }, 950);
-  if (!rec.over) { sound('mistake'); say(`Not there. ${rec.lives === 1 ? 'Last life, careful.' : rec.lives + ' lives left.'}`); return; }
-  sound('over'); syncMusic(); say('Game over.');
+  if (!rec.over) { sound('mistake'); const left = rec.lives; say(() => tr('wrong', left)); return; }
+  sound('over'); syncMusic(); say(() => tr('gameOver'));
   setTimeout(() => { if (rec === r && rec.over && !$('game').hidden) $('over').showModal(); }, 1500);
 }
 function restart() { Object.assign(rec, blank(L), { best: rec.best }); touch(); load(store.last); intro(); }
@@ -177,37 +184,34 @@ function finish() {
   const record = !rec.best || rec.t < rec.best;
   if (record) rec.best = rec.t;
   save(); syncMusic(); sound('win');
-  $('winText').textContent = `Solved in ${fmt(rec.t)}${rec.hints ? ` with ${rec.hints} hint${rec.hints > 1 ? 's' : ''}` : ' without hints'}. ${record ? 'That is your best time.' : `Your best is ${fmt(rec.best)}.`}`;
+  $('winText').textContent = tr('winText', fmt(rec.t), rec.hints, record, fmt(rec.best));
   $('winNext').hidden = store.last === LEVELS.length - 1;
-  say('Solved. Press Clear to play it again.');
+  say(() => tr('solved'));
   $('win').showModal();
 }
 
 function giveHint() {
   if (ended()) return;
-  if (cur.base !== null) { say('Keep or discard your "What if" first, then ask for a hint.'); return; }
-  rec.hints++;
+  if (cur.base !== null) { say(() => tr('trialFirst')); return; }
+  rec.hints++; hint = null;
   const S = Engine.newState(B);
   for (const o of wolves()) Engine.place(B, S, o);
   [...cur.m].forEach((v, i) => { if (v === M || (v === X && !answer.has(i))) S.cand[i] = 0; }); // wrong crosses are skipped, not pointed out
   const st = Engine.nextStep(B, S);
-  if (!st) { say('No simple next step from here. Try a "What if" on a square with few options.'); return; }
-  const targets = st.place !== undefined ? [st.place] : st.elim, many = targets.length > 1 ? 'these squares' : 'this square';
-  let t;
-  if (st.kind === 'single') t = `Only one square is left in ${names(st.units)}, so a wolf goes there.`;
-  else if (st.kind === 'pointing') t = `Wherever the wolf in ${names(st.units)} goes, it rules out ${many}.`;
-  else if (st.kind === 'sets') t = `The wolves of ${names(st.units)} must all fall in ${names(st.into)}. That uses those up, so ${many} can be crossed out.`;
-  else t = `Suppose a wolf sat at ${pos(st.assume)}. ` + (st.forced.length ? `That forces the numbered wolves${st.kind === 'deep' ? ' (after some smaller eliminations)' : ''}, and then ` : 'After some smaller eliminations, ') + `${names(st.units)} has no square left. So cross it out.`;
+  if (!st) { say(() => tr('noStep')); draw(); return; }
+  const targets = st.place !== undefined ? [st.place] : st.elim, many = targets.length > 1;
+  const text = () => st.kind === 'single' ? tr('hSingle', names(st.units))
+    : st.kind === 'pointing' ? tr('hPointing', names(st.units), many)
+    : st.kind === 'sets' ? tr('hSets', names(st.units), names(st.into), many)
+    : tr('hChain', pos(st.assume), names(st.units), st.forced.length > 0, st.kind === 'deep');
   hint = { show: new Set(st.units.flatMap(u => B.units[u])), targets, forced: st.forced || [], step: st };
-  say(t);
-  const b = document.createElement('button'); b.textContent = 'Apply';
-  b.onclick = () => {
-    if (st.place !== undefined) return check(targets);
-    let m = cur.m; for (const i of targets) if (m[i] === EMPTY) m = withMark(m, i, X);
-    commit(m);
-  };
-  $('msg').append(document.createElement('br'), b);
-  draw(); save();
+  say(text); draw(); save();
+}
+function applyHint() {
+  const { step, targets } = hint;
+  if (step.place !== undefined) return check(targets);
+  let m = cur.m; for (const i of targets) if (m[i] === EMPTY) m = withMark(m, i, X);
+  commit(m);
 }
 
 // Mouse and touch
@@ -267,12 +271,12 @@ $('undo').onclick = undo; $('redo').onclick = redo; $('hint').onclick = giveHint
 $('reset').onclick = () => { // crosses only; after a win it starts the level again
   if (rec.done) restart(); else if (!rec.over) commit(cur.m.replace(/[14]/g, EMPTY), null);
 };
-$('trial').onclick = () => { if (ended()) return; commit(cur.m, cur.m); say('Testing an idea: wolves here are only guesses and cost nothing. Keep checks them for real, Discard takes you back.'); };
+$('trial').onclick = () => { if (ended()) return; commit(cur.m, cur.m); say(() => tr('testing')); };
 $('keep').onclick = () => {
   const guesses = [...cur.m].map((v, i) => i).filter(i => cur.m[i] === T);
-  commit(cur.m.replace(/4/g, EMPTY), null); say(''); check(guesses);
+  commit(cur.m.replace(/4/g, EMPTY), null); say(); check(guesses);
 };
-$('drop').onclick = () => { commit(cur.base, null); say('Back to where you were.'); };
+$('drop').onclick = () => { commit(cur.base, null); say(() => tr('back')); };
 $('retry').onclick = () => { $('over').close(); restart(); };
 $('overHome').onclick = () => { $('over').close(); $('back').click(); };
 $('stay').onclick = () => $('win').close();
@@ -281,21 +285,21 @@ $('winNext').onclick = () => { $('win').close(); load(store.last + 1); intro(); 
 // Home screen
 const strip = $('strip'), jump = $('jump');
 strip.innerHTML = LEVELS.map((l, i) => `<button class="lvl" data-i="${i}"><span class="num">${i + 1}</span>${badge(l)}<span class="dim"></span></button>`).join('');
-jump.innerHTML = TIERS.map((t, k) => `<optgroup label="${t}">` + LEVELS.map((l, i) => tier(l) === k ? `<option value="${i}">Level ${i + 1} · ${t} · ${l.n}×${l.n}</option>` : '').join('') + '</optgroup>').join('');
-$('packs').innerHTML = TIERS.map((t, k) => `<button data-k="${k}"><span class="tier t${k}">${t}</span><span class="dim"></span></button>`).join('');
+jump.innerHTML = tr('tiers').map((t, k) => `<optgroup label="${t}">` + LEVELS.map((l, i) => tier(l) === k ? `<option value="${i}"></option>` : '').join('') + '</optgroup>').join('');
+$('packs').innerHTML = tr('tiers').map((t, k) => `<button data-k="${k}"><span class="tier t${k}">${t}</span><span class="dim"></span></button>`).join('');
 let chosen = 0;
 const solved = i => !!(store.levels[i] && store.levels[i].best);
 function choose(i, scroll) {
   chosen = i; jump.value = i;
   [...strip.children].forEach((b, k) => b.setAttribute('aria-current', k === i));
-  $('play').textContent = store.levels[i] && !store.levels[i].done && !store.levels[i].over && /[1-4]/.test(store.levels[i].m) ? 'Continue' : 'Play';
+  $('play').textContent = store.levels[i] && !store.levels[i].done && !store.levels[i].over && /[1-4]/.test(store.levels[i].m) ? tr('resume') : tr('play');
   if (scroll) { const b = strip.children[i]; strip.scrollTo({ left: b.offsetLeft - strip.offsetLeft - (strip.clientWidth - b.offsetWidth) / 2, behavior: scroll }); }
 }
-function showHome() {
-  [...strip.children].forEach((b, i) => { b.lastChild.textContent = solved(i) ? 'Best ' + fmt(store.levels[i].best) : `${LEVELS[i].n}×${LEVELS[i].n}`; });
+function labelHome() {
+  [...strip.children].forEach((b, i) => { b.lastChild.textContent = solved(i) ? tr('best', fmt(store.levels[i].best)) : `${LEVELS[i].n}×${LEVELS[i].n}`; });
   [...$('packs').children].forEach((b, k) => { const all = LEVELS.map((l, i) => i).filter(i => tier(LEVELS[i]) === k); b.lastChild.textContent = all.filter(solved).length + '/' + all.length; });
-  choose(store.last, 'instant');
 }
+function showHome() { labelHome(); choose(store.last, 'instant'); }
 let settle = 0;
 strip.addEventListener('scroll', () => {
   clearTimeout(settle);
@@ -322,15 +326,29 @@ function route() {
   if ($('game').hidden === !game && $('home').hidden === game) return;
   $('game').hidden = !game; $('home').hidden = game;
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
-  hush(); save(); scrollTo(0, 0); syncMusic();
+  hush(); hushWolf(); save(); scrollTo(0, 0); syncMusic();
   if (!game) showHome();
 }
 window.addEventListener('hashchange', route);
 
 // Settings: the same controls sit on the home screen and behind the gear
-const controls = `<div class="seg" role="group" aria-label="Screen look"><button data-look="dark">Dark</button><button data-look="light">Light</button><button data-look="white">White</button></div>
-<div class="switches"><label><input type="checkbox" data-set="sound"> Sound effects</label><label><input type="checkbox" data-set="music"> Focus music</label><label><input type="checkbox" data-set="auto"> Auto-cross ruled-out squares</label></div>`;
+const seg = (label, options) => `<div class="seg" role="group" data-label="${label}">${options}</div>`;
+const controls = seg('look', ['dark', 'light', 'white'].map(k => `<button data-look="${k}" data-t="${k}"></button>`).join(''))
+  + seg('language', '<button data-lang="en" lang="en">English</button><button data-lang="fr" lang="fr">Français</button>')
+  + '<div class="switches">' + ['sound', 'music', 'auto'].map(k => `<label><input type="checkbox" data-set="${k}"> <span data-t="${k}"></span></label>`).join('') + '</div>';
 document.querySelectorAll('.controls').forEach(d => { d.innerHTML = controls; });
+function applyLanguage() {
+  document.documentElement.lang = store.lang;
+  document.querySelectorAll('[data-t]').forEach(e => { e.textContent = tr(e.dataset.t); });
+  document.querySelectorAll('[data-label]').forEach(e => e.setAttribute('aria-label', tr(e.dataset.label)));
+  document.querySelectorAll('button[data-lang]').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === store.lang));
+  document.querySelectorAll('.tier').forEach(e => { e.textContent = tr('tiers')[e.className.match(/t(\d)/)[1]]; });
+  [...jump.children].forEach((g, k) => { g.label = tr('tiers')[k]; });
+  [...jump.options].forEach(o => { const l = LEVELS[o.value]; o.textContent = `${tr('level', +o.value + 1)} · ${tr('tiers')[tier(l)]} · ${l.n}×${l.n}`; });
+  $('title').textContent = tr('level', store.last + 1);
+  labelHome(); choose(chosen); say(message); draw(); save();
+}
+document.addEventListener('click', e => { const b = e.target.closest('button[data-lang]'); if (b) { store.lang = b.dataset.lang; applyLanguage(); } });
 function applySettings() {
   document.documentElement.dataset.look = store.look;
   document.querySelector('meta[name=theme-color]').content = { dark: '#030a24', light: '#d9eaff', white: '#ffffff' }[store.look];
@@ -399,5 +417,6 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 
 load(Math.min(store.last || 0, LEVELS.length - 1));
 applySettings();
+applyLanguage();
 route();
 if (!$('home').hidden) showHome();
